@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-16)
 
 - Reuse an AXe Serve session for each simulator UUID. Serialize requests per device and run different devices in parallel.
 - Return accessibility trees and input responses to CLI callers and XcodeBuildMCP. Forward unsupported invocations directly to AXe.
