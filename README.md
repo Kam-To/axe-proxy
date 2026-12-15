@@ -4,6 +4,18 @@
 
 Run repeated iOS Simulator UI commands through a persistent [AXe](https://github.com/cameroncooke/AXe) session. Point XcodeBuildMCP at one executable or call it from a script. Each simulator gets its own `axe serve` process on demand. Requests for the same device run in order, and separate devices can run in parallel.
 
+## Install with an AI agent
+
+Copy this prompt into Codex, Claude Code or another coding agent on your Mac. It also connects an existing XcodeBuildMCP or MobileBuildMCP server.
+
+```text
+Install, configure and verify axe-proxy using https://raw.githubusercontent.com/Kam-To/axe-proxy/main/INSTALL.md
+```
+
+The [installation guide](INSTALL.md) covers setup, verification and rollback. For manual setup, [follow these steps](#try-it).
+
+## Performance
+
 On one iPhone 16 simulator running iOS 26.5, reusing the session cut median UI read time by **70%**. A full sequence of 12 verified page changes took **18.5%** less time.
 
 | Median | AXe 2.3.0 | Via axe-proxy |
@@ -41,7 +53,7 @@ Look for the same `servePID` and a higher `commands` count on the second call. O
 
 ## Connect XcodeBuildMCP
 
-Tested with [XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) 2.7.0. Set `XCODEBUILDMCP_AXE_PATH` to the **absolute path of the proxy** in the environment of the MCP server. The installer prints this path.
+Tested with [XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) 2.7.0. Set `XCODEBUILDMCP_AXE_PATH` to the **absolute path of the proxy** in the environment of the MCP server. The installer prints this path. For [MobileBuildMCP](https://www.mobilebuildmcp.com/docs/env-vars), use `MOBILEBUILDMCP_AXE_PATH` instead. See [server configuration](INSTALL.md#3-connect-an-existing-mcp-server).
 
 For an existing Codex entry named `xcodebuildmcp`, merge the variable into its environment in `~/.codex/config.toml`. Keep the existing server name and settings. If the table already exists, add just the variable.
 

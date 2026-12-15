@@ -4,6 +4,18 @@
 
 让反复执行的 AXe 命令复用同一台 iOS 模拟器的 `axe serve` 会话。代理是 Swift 6 命令行程序，兼容 XcodeBuildMCP 2.7.0 的 `axePath` 配置。每个 UDID 独立处理请求，同一设备串行执行，不同设备可以并行。
 
+## 让 AI Agent 安装
+
+把下面这句话复制给 Mac 上的 Codex、Claude Code 或其他编程 Agent。如果已配置 XcodeBuildMCP 或 MobileBuildMCP，Agent 也会帮你接入。
+
+```text
+请按照 https://raw.githubusercontent.com/Kam-To/axe-proxy/main/INSTALL.md 安装、配置并验证 axe-proxy。
+```
+
+[安装指南](INSTALL.md)包含配置、验证和撤销步骤。也可以[手动安装](#本地安装)。
+
+## 性能
+
 在一台 iOS 26.5 的 iPhone 16 模拟器上，读取 UI 的中位耗时降低约 **70%**，完成 12 次已验证的页面切换节省约 **18.5%** 的时间。
 
 | 中位耗时 | 直连 AXe 2.3.0 | axe-proxy |
@@ -50,7 +62,7 @@ done
 
 ## 接入 XcodeBuildMCP
 
-对启动 XcodeBuildMCP 的进程设置环境变量，值必须是代理的绝对路径。单次验证可在有 XcodeBuildMCP CLI 的终端中执行以下命令。
+对启动 XcodeBuildMCP 的进程设置环境变量，值必须是代理的绝对路径。如果使用 [MobileBuildMCP](https://www.mobilebuildmcp.com/docs/env-vars)，变量名改为 `MOBILEBUILDMCP_AXE_PATH`，详见[接入说明](INSTALL.md#3-connect-an-existing-mcp-server)。单次验证可在有 XcodeBuildMCP CLI 的终端中执行以下命令。
 
 ```zsh
 XCODEBUILDMCP_AXE_PATH="$pr" xcodebuildmcp ui-automation snapshot-ui --simulator-id "$UDID"
