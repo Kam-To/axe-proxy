@@ -3,9 +3,18 @@ import Darwin
 
 func exchange(_ request: Request, fd: Int32) throws -> Response {
     defer { close(fd) }
-    try sendLine(JSONEncoder().encode(request), to: fd)
-    let line = try receiveLine(from: fd, timeout: 150)
-    return try JSONDecoder().decode(Response.self, from: line)
+    let data = try JSONEncoder().encode(request)
+    guard data.count < 1024 * 1024 else { throw Failure("Request exceeds 1 MiB") }
+    do {
+        try sendLine(data, to: fd)
+        let line = try receiveLine(from: fd, timeout: 150)
+        return try JSONDecoder().decode(Response.self, from: line)
+    } catch {
+        if request.action == .run {
+            throw Failure("Worker connection failed: \(error). Outcome unknown. Check UI before retrying.")
+        }
+        throw error
+    }
 }
 
 func management(_ args: [String], config: Config) throws {
@@ -30,9 +39,15 @@ func management(_ args: [String], config: Config) throws {
     }
     var reports = [String]()
     for device in devices.sorted(by: { $0.uuidString < $1.uuidString }) {
-        guard let fd = try? endpoint(config.socket(device.uuidString), listenForClients: false) else { continue }
-        let result = try exchange(Request(action: action), fd: fd)
-        reports.append(String(decoding: result.body, as: UTF8.self))
+        let socket = config.socket(device.uuidString)
+        guard let fd = try? endpoint(socket, listenForClients: false) else { continue }
+        do {
+            let result = try exchange(Request(action: action), fd: fd)
+            reports.append(String(decoding: result.body, as: UTF8.self))
+        } catch where action == .status && !FileManager.default.fileExists(atPath: socket) {
+            // This session expired between connecting and reading its status.
+            continue
+        }
     }
     print("[" + reports.joined(separator: ",") + "]")
 }

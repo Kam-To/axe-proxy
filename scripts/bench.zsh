@@ -3,6 +3,7 @@
 set -euo pipefail
 cd ${0:a:h:h}
 zmodload zsh/datetime
+export LC_ALL=C
 device=${1:?Pass the UDID of a dedicated 393x852 FrameBench simulator}
 rounds=${2:-3}
 proxy=${PROXY:-$PWD/.local/bin/axe-proxy}

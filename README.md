@@ -1,88 +1,103 @@
 # axe-proxy
 
-让反复执行的 AXe 命令复用同一台 iOS 模拟器的 `axe serve` 会话。代理是 Swift 6 命令行程序，兼容 XcodeBuildMCP 2.7.0 的 `axePath` 配置。每个 UDID 独立处理请求，同一设备串行执行，不同设备可以并行。
+[简体中文](README.zh-CN.md) · [Benchmarks](Benchmarks/README.md) · [Contributing](CONTRIBUTING.md)
 
-在 iOS 26.5 的 FrameBench 交互测试中，代理将读取 UI 的中位耗时从 106.79 ms 降至 31.57 ms，12 次完整操作从 6.44 s 降至 5.24 s。详见[测试方法与数据](Benchmarks/README.md)。
+Run repeated iOS Simulator UI commands through a persistent [AXe](https://github.com/cameroncooke/AXe) session. Point XcodeBuildMCP at one executable or call it from a script. Each simulator gets its own `axe serve` process on demand. Requests for the same device run in order, and separate devices can run in parallel.
 
-## 本地安装
+On one iPhone 16 simulator running iOS 26.5, reusing the session cut median UI read time by **70%**. A full sequence of 12 verified page changes took **18.5%** less time.
 
-需要 macOS、Xcode 和 Swift 6。测试环境为 Apple Silicon 与 Xcode 27.2。安装脚本下载 [AXe 2.3.0](https://github.com/cameroncooke/AXe/releases/tag/v2.3.0) 官方发行包，校验固定的 SHA-256，使用 SwiftPM 构建代理。运行时无需 Homebrew、Node 或单独安装系统服务。
+| Median | AXe 2.3.0 | Via axe-proxy |
+| --- | ---: | ---: |
+| Read UI | 106.79 ms | 31.57 ms |
+| Tap to verified page change | 419.88 ms | 408.18 ms |
+| 12 read → tap → verify steps | 6.437 s | 5.244 s |
+
+Most of the gain came from faster reads. The app still had to finish each transition. [Reproduce the benchmark](Benchmarks/README.md) or [inspect the raw timings](Benchmarks/frame.csv). These are warm CLI timings on one Mac. The test did not measure CPU or memory savings.
+
+## Try it
+
+Use a Mac with full Xcode, Swift 6 and an installed iOS Simulator runtime. The proxy targets macOS 14+. Check [AXe's Xcode compatibility](https://github.com/cameroncooke/AXe/blob/v2.3.0/README.md#xcode-compatibility) for the simulator tools. Tested on Apple silicon with Xcode 27.2.
+
+From the repository root, run the installer and find a **booted** simulator.
 
 ```zsh
-cd /path/to/axe-proxy
 scripts/install.zsh
 pr="$PWD/.local/bin/axe-proxy"
 "$pr" proxy doctor
-"$pr" proxy version
-"$pr" --version
+xcrun simctl list devices booted
 ```
 
-默认安装在仓库的 `.local` 目录，AXe、配套资源和框架放在 `.local/libexec/axe-proxy`。可以向安装脚本传入专用安装前缀，也可以用 `AXE_ARCHIVE` 指向已下载的官方压缩包。更新之前先运行 `"$pr" proxy stop`。
-
-已有 AXe 时也可执行 `swift build -c release` 并将 `AXE_PROXY_AXE` 设置为原版 AXe 可执行文件的绝对路径，直接使用 `.build/release/axe-proxy`。查找优先级依次为该变量、安装前缀下的配套 AXe、PATH 中的 axe。避免把原版 AXe 路径指回代理。
-
-## 用法
-
-先启动模拟器。通过 `xcrun simctl list devices booted` 找到 UUID，再替换以下示例中的占位值。首次受支持的调用会自动启动会话。
+Replace the placeholder with the simulator UUID. These commands only read the UI.
 
 ```zsh
-export UDID='<simulator-uuid>'
-"$pr" describe-ui --udid "$UDID"
-"$pr" tap --label 'Open station' --udid "$UDID"
-"$pr" describe-ui --agent --udid "$UDID"
-"$pr" proxy status
-"$pr" proxy stop "$UDID"
+UDID='<simulator-uuid>'
+for i in 1 2; do
+  "$pr" describe-ui --udid "$UDID" > /dev/null
+  "$pr" proxy status "$UDID"
+done
 ```
 
-- `proxy status` 或 `proxy stats` 返回当前配置下的活跃设备列表，可加 UUID 限定设备。每条包含代理 PID、Serve PID、启动次数、请求数、失败数与耗时。耗时从向 Serve 提交命令开始，包含响应转换，排除 CLI 启动、排队和首次创建会话。统计保存在进程内，停止后清零。
-- `proxy stop` 不带 UUID 时停止当前配置下全部代理会话。已启动的模拟器保持运行。AXe 自身管理 HID Broker 的生命周期。
-- `AXE_PROXY_IDLE_SECONDS` 控制空闲回收，默认 300 秒，范围 1–86400。查询状态不会延长会话。切换 Xcode、AXe、设备集或超时配置前应先停止旧会话。应用在模拟器重启后若返回过时界面，可用 `proxy stop "$UDID"` 清除对应会话。
-- `proxy doctor` 显示 AXe 路径、运行目录、空闲超时和 AXe 版本。`proxy version` 显示代理自身版本。
+Look for the same `servePID` and a higher `commands` count on the second call. Omit `> /dev/null` to see the accessibility tree. No background service setup or PATH changes are needed.
 
-## 接入 XcodeBuildMCP
+## Connect XcodeBuildMCP
 
-对启动 XcodeBuildMCP 的进程设置环境变量，值必须是代理的绝对路径。单次验证可在有 XcodeBuildMCP CLI 的终端中执行以下命令。
+Tested with [XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) 2.7.0. Set `XCODEBUILDMCP_AXE_PATH` to the **absolute path of the proxy** in the environment of the MCP server. The installer prints this path.
 
-```zsh
-XCODEBUILDMCP_AXE_PATH="$pr" xcodebuildmcp ui-automation snapshot-ui --simulator-id "$UDID"
-"$pr" proxy status
-```
-
-持久启用时，在已有 Codex MCP 服务条目的 env 中合并如下设置，保留已有变量，使用实际服务名称和对应路径，然后重新启动该 MCP 服务。
+For an existing Codex entry named `xcodebuildmcp`, merge the variable into its environment in `~/.codex/config.toml`. Keep the existing server name and settings. If the table already exists, add just the variable.
 
 ```toml
 [mcp_servers.xcodebuildmcp.env]
 XCODEBUILDMCP_AXE_PATH = "/absolute/path/to/axe-proxy/.local/bin/axe-proxy"
 ```
 
-确认调用两次 `snapshot_ui` 后同一设备的 `commands` 增长、`servePID` 不变。撤销时移除变量，重启 MCP 服务，执行 `proxy stop`。安装脚本不写入 Codex 配置，也不会替换 XcodeBuildMCP 自带的 AXe。
+Restart the MCP server, call `snapshot_ui` twice on the same simulator and inspect `"$pr" proxy status`. To undo, remove the variable, restart the server and run `"$pr" proxy stop`. The installer leaves your MCP configuration and bundled AXe untouched.
 
-## 支持范围与故障处理
+## What runs through the session?
 
-| 请求 | 行为 |
+| Invocation | Behavior |
 | --- | --- |
-| describe-ui、tap、swipe、drag、draw、type、button、key、key-combo、key-sequence、gesture、touch、slider | 带有效模拟器 UUID 的常用形式走 Serve |
-| 默认 describe-ui | 从 Serve 的 JSON 信封取出可访问性树，保留数据结构，空白和键顺序可变化 |
-| 前置 --output json、--agent | 直接传回 JSON 行 |
-| 普通输入命令 | 返回 Serve 提供的消息和成功或失败状态。各类诊断文字和错误退出码可能与 AXe 有差异 |
-| batch、截图、录屏、显式设备集、文件或标准输入、多行参数、非模拟器 UUID、未知命令等 | 原始 argv 直接交给 AXe。此类命令不经代理队列，不计入统计 |
+| `describe-ui --udid UUID` | Returns the accessibility tree. JSON whitespace and key order can change. |
+| `tap`, `swipe`, `drag`, `draw`, `type`, `button`, `key`, `key-combo`, `key-sequence`, `gesture`, `touch`, `slider` with a simulator UUID | Runs common forms through Serve. Diagnostic text and error exit codes can differ from AXe. |
+| Supported commands with leading `--output json` or command flag `--agent` | Returns the JSON line from Serve. |
+| Other commands, including screenshots, recording and `batch` | Executes AXe directly with the original arguments. |
 
-每台设备启动一个按需工作进程，持有一个 Serve 子进程。只用本机 Unix 域套接字，运行目录权限 0700，双向校验用户身份。工作进程按设备加锁，同一设备每次只允许一条在途命令。命令文本通过标准输入按行发送，不经过 shell。Serve 通过 AXe 官方接口自行管理 HID 连接。
+A missing or ambiguous UUID, `--device-set`, `--file`, `--stdin`, multiline arguments and help options also select direct execution. Direct calls bypass the per-device queue and statistics. Avoid mixing direct and queued gestures on one device when order matters.
 
-若 Serve 启动时未就绪，命令尚未提交，代理可直接交给普通 AXe。若在输入提交后丢失响应，代理报告结果未知，**不会重放点击**。先检查页面，下一次请求按需重建会话。工作进程等待 Serve 回复的上限为 120 秒，客户端等待代理上限为 150 秒，请求上限 1 MiB，Serve 单行回复上限 16 MiB。需要更长时间或特殊输出形式时直接使用原版 AXe。
-
-## 验证
+## Manage sessions
 
 ```zsh
-swift test
+"$pr" proxy version          # proxy version
+"$pr" --version              # upstream AXe version
+"$pr" proxy status           # JSON, also available as proxy stats
+"$pr" proxy stop "$UDID"     # stop one worker, leave the simulator running
+"$pr" proxy stop             # stop all workers for this configuration
+```
+
+A worker's counters reset on exit. `lastMS` and `totalMS` cover the Serve request and response conversion. They exclude CLI startup, queue time and session creation. Status checks do not extend the idle timeout.
+
+- **Idle timeout.** `AXE_PROXY_IDLE_SECONDS` defaults to 300 seconds and is clamped to 1–86400. Stop old workers before changing the timeout, AXe binary, Xcode or device set.
+- **Stale UI.** After rebooting a simulator, use `proxy stop` with its UUID to force a new session.
+- **Lost response.** If Serve cannot start, the proxy can fall back to AXe before sending the command. If a response is lost after dispatch, the proxy reports an unknown outcome. **Check the UI before retrying.** The proxy never replays that action automatically.
+- **Limits.** The worker waits up to 120 seconds for Serve. The client waits up to 150 seconds for the worker. Requests are limited to 1 MiB and Serve replies to 16 MiB per line. Use AXe directly for larger jobs.
+
+Workers use same-user Unix sockets. Read the [security notes](SECURITY.md) before running on a shared Mac.
+
+## Installation options
+
+`scripts/install.zsh [prefix]` builds with SwiftPM, checks the pinned SHA-256 of the [AXe 2.3.0 release](https://github.com/cameroncooke/AXe/releases/tag/v2.3.0) and verifies the staged install. The default prefix is `.local`. Use a dedicated prefix. If the existing AXe payload differs, choose a fresh one. Stop workers before upgrading.
+
+```zsh
+# Use an already downloaded upstream archive
+AXE_ARCHIVE=/path/to/AXe-macOS-v2.3.0-universal.tar.gz scripts/install.zsh
+
+# Or use an existing AXe installation
 swift build -c release
-scripts/test-integration.zsh
+export AXE_PROXY_AXE=/absolute/path/to/axe
+.build/release/axe-proxy proxy doctor
 ```
 
-集成测试使用独立的模拟 AXe，覆盖并发冷启动、设备隔离、进程异常退出、避免重放、回退、停止和空闲回收，无需启动模拟器。
+Resolution order is `AXE_PROXY_AXE`, then `<prefix>/libexec/axe-proxy/axe`, then `axe` on PATH. Point `AXE_PROXY_AXE` at the original AXe binary. To uninstall, disconnect the MCP override, stop workers and remove `bin/axe-proxy` and `libexec/axe-proxy` under your chosen prefix.
 
-在专用 FrameBench 交互测试机上，以下可选测试使用已有 XcodeBuildMCP npm 安装中的 MCP SDK，通过独立的 stdio 服务验证一次读取、按引用点击和再次读取。需要 Node，仅用于此测试。
+## License
 
-```zsh
-node scripts/test-mcp.mjs /path/to/node_modules/xcodebuildmcp "$UDID"
-```
+[MIT](LICENSE) for axe-proxy and its benchmark fixture. [AXe](https://github.com/cameroncooke/AXe/blob/v2.3.0/README.md#licence) is a separate GPL-3.0 executable. The installer downloads it from upstream and preserves its license files. This repository contains no AXe binaries. See [third-party notices](THIRD_PARTY.md).

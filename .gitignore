@@ -1,5 +1,24 @@
+# Local builds, installed AXe and simulator fixtures
 .build/
 .swiftpm/
 .local/
+DerivedData/
+*.xcresult/
+*.app/
+*.tar.gz
+*.dSYM/
+*.log
+
+# Developer settings and credentials
 .DS_Store
 .xcodebuildmcp/
+xcuserdata/
+*.xcuserstate
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.pem
+*.key
+*.mobileprovision

@@ -6,7 +6,10 @@ if [[ $1 != serve ]]; then
   exit 0
 fi
 device=$3
-[[ $device != 00000000-0000-0000-0000-000000000000 ]] || exit 2
+if [[ $device == 00000000-0000-0000-0000-000000000000 ]]; then
+  sleep 0.2
+  exit 2
+fi
 echo "$$" >> "$PWD/$device.starts"
 printf '{"data":{"result":{"ready":true,"udid":"%s"}}}\n' "$device"
 while IFS= read -r line; do
@@ -18,3 +21,5 @@ while IFS= read -r line; do
     *) exit 10 ;;
   esac
 done
+# Allow status probes to race with the worker waiting for Serve to shut down.
+sleep 0.15

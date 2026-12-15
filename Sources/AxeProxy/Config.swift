@@ -10,6 +10,9 @@ struct Config {
 
     init() throws {
         let env = ProcessInfo.processInfo.environment
+        guard env["AXE_PROXY_FORWARDED"] == nil else {
+            throw Failure("Recursive AXe invocation. Set AXE_PROXY_AXE to the real AXe executable.")
+        }
         guard let own = Bundle.main.executableURL?.resolvingSymlinksInPath() else {
             throw Failure("Cannot locate axe-proxy")
         }
@@ -62,6 +65,7 @@ struct Config {
     }
 
     func forward(_ args: [String]) throws -> Never {
+        guard setenv("AXE_PROXY_FORWARDED", "1", 1) == 0 else { throw systemFailure("setenv") }
         let strings = ([axe.path] + args).map { strdup($0) } + [nil]
         _ = strings.withUnsafeBufferPointer { execv(axe.path, $0.baseAddress!) }
         throw systemFailure("exec AXe")

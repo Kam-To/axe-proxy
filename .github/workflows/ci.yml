@@ -1,0 +1,30 @@
+name: CI
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check scripts
+        run: |
+          for file in scripts/*.zsh Tests/*.zsh; do zsh -n "$file"; done
+          node --check scripts/test-mcp.mjs
+      - name: Test routing and sockets
+        run: swift test
+      - name: Build release executable
+        run: swift build -c release
+      - name: Check session lifecycle with a mock AXe
+        run: scripts/test-integration.zsh
+      - name: Check offline installer safeguards
+        run: scripts/test-install.zsh
+      - name: Validate benchmark recordings
+        run: |
+          for file in Benchmarks/*.csv; do scripts/summarize.zsh "$file"; done

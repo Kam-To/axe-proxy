@@ -15,6 +15,12 @@ const { StdioClientTransport } = await import(new URL('stdio.js', sdk))
 
 const tree = JSON.parse(execFileSync(proxy, ['describe-ui', '--udid', simulatorId], {encoding: 'utf8'}))
 if (tree[0]?.AXLabel !== 'FrameBench') throw Error('Open FrameBench Interaction first')
+function session() {
+  const [status] = JSON.parse(execFileSync(proxy, ['proxy', 'status', simulatorId], { encoding: 'utf8' }))
+  if (!status?.servePID) throw Error('No active AXe Serve session')
+  return status
+}
+const before = session()
 const client = new Client({ name: 'FrameBench-Test', version: '1.0.0' })
 const transport = new StdioClientTransport({
   command: process.execPath,
@@ -47,7 +53,12 @@ try {
   const after = await call('snapshot_ui')
   const expected = ref[2] === 'Open station' ? 'Back to stations' : 'Open station'
   if (!after.includes(expected)) throw Error('No transition')
-  console.log('Verified snapshot_ui → tap → snapshot_ui through XcodeBuildMCP')
+  const result = session()
+  if (before.servePID !== result.servePID || result.commands - before.commands < 3 ||
+      result.failures !== before.failures) {
+    throw Error('XcodeBuildMCP did not complete the interaction on the same healthy Serve session')
+  }
+  console.log('Verified snapshot_ui → tap → snapshot_ui through XcodeBuildMCP on one Serve session')
 } finally {
   await client.close()
 }

@@ -7,9 +7,36 @@ export AXE_PROXY_AXE="$temp/axe" AXE_PROXY_IDLE_SECONDS=2
 install -m 755 Tests/mock-axe.zsh "$AXE_PROXY_AXE"
 a=$(uuidgen)
 b=$(uuidgen)
-trap '"$pr" proxy stop >/dev/null || true' EXIT
+cleanup() {
+  "$pr" proxy stop >/dev/null || true
+  rm -rf -- "$temp"
+}
+trap cleanup EXIT
+wait_for_stop() {
+  local response
+  for attempt in {1..60}; do
+    response=$("$pr" proxy status "$@")
+    if [[ $response == '[]' ]]; then return 0; fi
+    sleep 0.1
+  done
+  echo "Timed out waiting for worker shutdown" >&2
+  return 1
+}
+# A second copy of the proxy must not loop through execv.
+cp "$pr" "$temp/other-proxy"
+if AXE_PROXY_AXE="$temp/other-proxy" "$pr" --version 2>"$temp/error"; then exit 1; fi
+grep -q 'Recursive AXe invocation' "$temp/error"
 [[ $("$pr" batch --udid "$a") == "forwarded batch --udid $a" ]]
-[[ $("$pr" describe-ui --udid 00000000-0000-0000-0000-000000000000) == forwarded* ]]
+bad=00000000-0000-0000-0000-000000000000
+pids=()
+for i in {1..4}; do
+  "$pr" describe-ui --udid "$bad" >"$temp/fallback$i" &
+  pids+=($!)
+done
+for pid in $pids; do wait "$pid"; done
+for i in {1..4}; do
+  [[ $(<"$temp/fallback$i") == "forwarded describe-ui --udid $bad" ]]
+done
 pids=()
 for i in {1..8}; do
   "$pr" tap -x 1 -y 1 --udid "$a" >"$temp/$i" &
@@ -26,8 +53,7 @@ grep -q 'Outcome unknown' "$temp/error"
 [[ $(wc -l <"$temp/$a.starts") -eq 2 ]]
 "$pr" proxy status | grep -q '"failures":1'
 "$pr" proxy stop "$a" >/dev/null
-sleep 0.3
-[[ $("$pr" proxy status "$a") == '[]' && $("$pr" proxy status "$b") == *"$b"* ]]
-sleep 2.1
-[[ $("$pr" proxy status) == '[]' ]]
+wait_for_stop "$a"
+[[ $("$pr" proxy status "$b") == *"$b"* ]]
+wait_for_stop
 echo 'Passed fallback, concurrent startup, isolation, no replay, recovery, stop and idle expiry.'

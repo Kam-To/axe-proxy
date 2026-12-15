@@ -68,6 +68,16 @@ func checkPeer(_ fd: Int32) throws {
     try configure(fd)
 }
 
+// The client sends exactly one line and keeps the socket open for the reply.
+// At dispatch, EOF means it has cancelled while queued. Extra input is invalid.
+func clientIsWaiting(_ fd: Int32) -> Bool {
+    var byte: UInt8 = 0
+    while recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) < 0 {
+        if errno != EINTR { return errno == EAGAIN || errno == EWOULDBLOCK }
+    }
+    return false
+}
+
 func endpoint(_ path: String, listenForClients: Bool) throws -> Int32 {
     var addr = sockaddr_un()
     let bytes = Array(path.utf8) + [UInt8(0)]

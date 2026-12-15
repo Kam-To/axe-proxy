@@ -55,6 +55,10 @@ struct Statistics: Encodable {
 
 // One serial listener per simulator. A blocked simulator cannot stall another device.
 func runWorker(_ config: Config, device: String) throws {
+    // On idle expiry, retire the socket and lock before waiting for AXe to exit.
+    // Otherwise a new client can connect to a listener no longer servicing requests.
+    var session: Session?
+    defer { session?.stop() }
     let path = config.socket(device)
     let lock = open(path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
     guard lock >= 0 else { throw systemFailure("lock") }
@@ -62,12 +66,11 @@ func runWorker(_ config: Config, device: String) throws {
     guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { return }
     unlink(path)
     let listener = try endpoint(path, listenForClients: true)
-    defer { close(listener); unlink(path) }
-    var session: Session?
-    defer { session?.stop() }
+    defer { unlink(path); close(listener) }
     var stats = Statistics(udid: device)
     var stopping = false
     var expiry = now() + config.idle
+    var retryServeAfter = 0.0
     while !stopping, try ready(listener, POLLIN, until: expiry) {
         let fd = accept(listener, nil, nil)
         if fd < 0 {
@@ -79,6 +82,7 @@ func runWorker(_ config: Config, device: String) throws {
             try checkPeer(fd)
             let data = try receiveLine(from: fd, timeout: 3, limit: 1024 * 1024)
             let request = try JSONDecoder().decode(Request.self, from: data)
+            guard clientIsWaiting(fd) else { continue }
             let reply: Response
             switch request.action {
             case .status, .stop:
@@ -97,16 +101,24 @@ func runWorker(_ config: Config, device: String) throws {
                 }
                 if session?.process.isRunning != true {
                     session?.stop()
-                    // Passthrough is safe only before the command has reached AXe.
-                    do {
-                        session = try Session(axe: config.axe, device: device)
-                        stats.starts += 1
-                    } catch {
-                        try sendLine(JSONEncoder().encode(Response(passthrough: true)), to: fd)
-                        return
+                    session = nil
+                    if now() >= retryServeAfter {
+                        do {
+                            session = try Session(axe: config.axe, device: device)
+                            stats.starts += 1
+                        } catch {
+                            // Keep the listener alive for callers queued during startup.
+                            retryServeAfter = now() + 1
+                            expiry = retryServeAfter
+                        }
                     }
                 }
-                guard let active = session else { throw Failure("No AXe session") }
+                guard let active = session else {
+                    // Only a pre-dispatch failure can safely fall back to the CLI.
+                    try sendLine(JSONEncoder().encode(Response(passthrough: true)), to: fd)
+                    continue
+                }
+                guard clientIsWaiting(fd) else { continue }
                 let start = now()
                 do {
                     reply = try active.execute(route)
