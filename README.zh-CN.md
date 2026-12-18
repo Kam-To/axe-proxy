@@ -84,9 +84,12 @@ XCODEBUILDMCP_AXE_PATH = "/absolute/path/to/axe-proxy/.local/bin/axe-proxy"
 | --- | --- |
 | describe-ui、tap、swipe、drag、draw、type、button、key、key-combo、key-sequence、gesture、touch、slider | 带有效模拟器 UUID 的常用形式走 Serve |
 | 默认 describe-ui | 从 Serve 的 JSON 信封取出可访问性树，保留数据结构，空白和键顺序可变化 |
+| `screenshot --udid UUID [--output PATH]` | 复用 Serve 并输出 PNG 保存路径。相对路径和默认文件名均以调用方的工作目录为准 |
 | 前置 --output json、--agent | 直接传回 JSON 行 |
 | 普通输入命令 | 返回 Serve 提供的消息和成功或失败状态。各类诊断文字和错误退出码可能与 AXe 有差异 |
-| batch、截图、录屏、显式设备集、文件或标准输入、多行参数、非模拟器 UUID、未知命令等 | 原始 argv 直接交给 AXe。此类命令不经代理队列，不计入统计 |
+| batch、record-video（录屏）、显式设备集、文件输入或标准输入、多行参数、非模拟器 UUID、未知命令等 | 原始 argv 直接交给 AXe。此类命令不经代理队列，不计入统计 |
+
+用 `"$pr" screenshot --udid "$UDID" --output screen.png` 指定文件，也可传入已有目录，由 AXe 按时间戳命名。在 `screenshot` 前加 `--output json` 可获取完整 JSON 结果。指定屏幕时同时传入 `--screen-id` 和 `--screen-uuid`。带 `--verbose` 等特殊选项的截图直接交给 AXe。
 
 每台设备启动一个按需工作进程，持有一个 Serve 子进程。只用本机 Unix 域套接字，运行目录权限 0700，双向校验用户身份。工作进程按设备加锁，同一设备每次只允许一条在途命令。命令文本通过标准输入按行发送，不经过 shell。Serve 通过 AXe 官方接口自行管理 HID 连接。
 

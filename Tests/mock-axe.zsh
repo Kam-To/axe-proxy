@@ -16,6 +16,7 @@ while IFS= read -r line; do
   print -r -- "$line" >> "$PWD/$device.sent"
   [[ $line != *crash* ]] || exit 9
   case $line in
+    *screenshot*) echo '{"command":"screenshot","didError":false,"data":{"result":{"path":"/mock/shot.png"}}}' ;;
     *describe-ui*) echo '{"command":"describe-ui","didError":false,"data":{"result":[{"AXLabel":"ready"}]}}' ;;
     *tap*) echo '{"command":"tap","didError":false,"data":{"messages":["tapped"]}}' ;;
     *) exit 10 ;;

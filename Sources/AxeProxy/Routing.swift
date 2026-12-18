@@ -8,14 +8,16 @@ struct Failure: Error, CustomStringConvertible {
 struct Route {
     static let commands: Set<String> = [
         "describe-ui", "tap", "swipe", "drag", "draw", "type", "button", "key",
-        "key-combo", "key-sequence", "gesture", "touch", "slider",
+        "key-combo", "key-sequence", "gesture", "touch", "slider", "screenshot",
     ]
     let device: String
     let command: String
     let line: String
     let json: Bool
+    let workerArgs: [String]
+    private let selectedScreen: Bool
 
-    init?(_ arguments: [String]) {
+    init?(_ arguments: [String], directory: String? = nil) {
         var args = arguments
         var formatted = false
         if args.starts(with: ["--output", "json"]) {
@@ -27,27 +29,35 @@ struct Route {
         }
         guard let name = args.first, Self.commands.contains(name) else { return nil }
         var udid: String?
-        var words = [String]()
+        var words = [name]
+        var capture = [String: String]()
         var options = true
-        var idx = 0
+        var idx = 1
         while idx < args.count {
             let token = args[idx]
             idx += 1
-            if options && (token == "--udid" || token.hasPrefix("--udid=")) {
-                guard udid == nil else { return nil }
+            let key = String(token.prefix { $0 != "=" })
+            if options && (key == "--udid" || name == "screenshot") {
                 let value: String
-                if token == "--udid" {
+                if token == key {
                     guard idx < args.count else { return nil }
                     value = args[idx]
                     idx += 1
-                } else { value = String(token.dropFirst(7)) }
-                guard let id = UUID(uuidString: value) else { return nil }
-                udid = id.uuidString
+                } else {
+                    value = String(token.dropFirst(key.count + 1))
+                }
+                if key == "--udid" {
+                    guard udid == nil, let id = UUID(uuidString: value) else { return nil }
+                    udid = id.uuidString
+                } else {
+                    guard ["--output", "--screen-id", "--screen-uuid"].contains(key),
+                          capture[key] == nil, !value.isEmpty, !value.hasPrefix("-") else { return nil }
+                    capture[key] = value
+                }
                 continue
             }
             // Paths, stdin, help and diagnostics must retain the caller's environment.
             if options {
-                let key = String(token.prefix { $0 != "=" })
                 if ["--file", "--stdin", "--device-set", "--output", "--help", "-h",
                     "--help-hidden", "--verbose", "--version", "--input-mode", "--json"].contains(key) {
                     return nil
@@ -55,14 +65,36 @@ struct Route {
                 if token == "--agent" { formatted = true }
                 if token == "--" { options = false }
             }
-            // AXe serve uses a line tokenizer, not a shell. Never send a second line.
-            guard !token.contains(where: { $0.isNewline }) else { return nil }
-            words.append("'" + token.replacingOccurrences(of: "'", with: "'\\''") + "'")
+            words.append(token)
         }
         guard let udid else { return nil }
+        selectedScreen = capture["--screen-id"] != nil
+        if name == "screenshot" {
+            guard selectedScreen == (capture["--screen-uuid"] != nil) else { return nil }
+            if let id = capture["--screen-id"], let uuid = capture["--screen-uuid"] {
+                words += ["--screen-id", id, "--screen-uuid", uuid]
+            }
+            // Serve may have been started by a caller in a different directory.
+            let path = capture["--output"] ?? ""
+            guard !path.hasPrefix("~") else { return nil }
+            let output: String
+            if path.hasPrefix("/") {
+                output = path
+            } else {
+                let cwd = directory ?? FileManager.default.currentDirectoryPath
+                guard cwd.hasPrefix("/") else { return nil }
+                output = (cwd as NSString).appendingPathComponent(path)
+            }
+            words += ["--output", output]
+            workerArgs = (formatted ? ["--output", "json"] : []) + words + ["--udid", udid]
+        } else {
+            workerArgs = arguments
+        }
+        // AXe serve uses a line tokenizer, not a shell. Never send a second line.
+        guard !words.contains(where: { $0.contains(where: \.isNewline) }) else { return nil }
         device = udid
         command = name
-        line = words.joined(separator: " ")
+        line = words.map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }.joined(separator: " ")
         json = formatted
     }
 
@@ -80,6 +112,15 @@ struct Route {
             return Response(error: message, code: error?["code"] as? String == "invalidArguments" ? 64 : 1)
         }
         guard let data = result["data"] as? [String: Any] else { throw Failure("Missing AXe data") }
+        if command == "screenshot" {
+            guard let capture = data["result"] as? [String: Any],
+                  let path = capture["path"] as? String, !path.isEmpty else {
+                throw Failure("Missing screenshot path")
+            }
+            var reply = Response(body: Data((path + "\n").utf8))
+            if !selectedScreen { reply.diagnostic = "Screenshot saved to \(path)\n" }
+            return reply
+        }
         if command == "describe-ui" {
             guard let tree = data["result"] else { throw Failure("Missing accessibility tree") }
             var encoded = try JSONSerialization.data(withJSONObject: tree, options: [.fragmentsAllowed])
@@ -101,6 +142,7 @@ struct Response: Codable {
     let code: Int32
     let body: Data
     var stderr = false
+    var diagnostic: String?
     var passthrough = false
 
     init(code: Int32 = 0, body: Data = Data(), passthrough: Bool = false) {

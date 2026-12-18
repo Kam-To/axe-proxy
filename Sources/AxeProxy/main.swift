@@ -52,13 +52,14 @@ func management(_ args: [String], config: Config) throws {
     print("[" + reports.joined(separator: ",") + "]")
 }
 
+let version = "0.2.0"
 let args = Array(CommandLine.arguments.dropFirst())
 do {
     if args == ["proxy", "version"] {
-        print("0.1.0")
+        print(version)
     } else if args.first == "proxy", args.count == 1 || args[1] == "help" {
         print("""
-        axe-proxy 0.1.0 — pass AXe commands as usual
+        axe-proxy \(version) — pass AXe commands as usual
           proxy version          Show proxy version (--version reports AXe)
           proxy doctor           Show resolved AXe and runtime directory
           proxy status [UDID]    Show active sessions and request timings (JSON)
@@ -75,10 +76,13 @@ do {
             try config.prepare()
             let fd = try config.connect(route.device)
             signal(SIGPIPE, SIG_IGN)
-            let reply = try exchange(Request(action: .run, args: args), fd: fd)
+            let reply = try exchange(Request(action: .run, args: route.workerArgs), fd: fd)
             if reply.passthrough {
                 signal(SIGPIPE, SIG_DFL)
                 try config.forward(args)
+            }
+            if let diagnostic = reply.diagnostic {
+                try FileHandle.standardError.write(contentsOf: Data(diagnostic.utf8))
             }
             let stream = reply.stderr ? FileHandle.standardError : FileHandle.standardOutput
             try stream.write(contentsOf: reply.body)

@@ -69,9 +69,12 @@ Restart the MCP server, call `snapshot_ui` twice on the same simulator and inspe
 | Invocation | Behavior |
 | --- | --- |
 | `describe-ui --udid UUID` | Returns the accessibility tree. JSON whitespace and key order can change. |
+| `screenshot --udid UUID [--output PATH]` | Reuses Serve and prints the saved PNG path. Relative paths and the default filename use the caller's working directory. |
 | `tap`, `swipe`, `drag`, `draw`, `type`, `button`, `key`, `key-combo`, `key-sequence`, `gesture`, `touch`, `slider` with a simulator UUID | Runs common forms through Serve. Diagnostic text and error exit codes can differ from AXe. |
 | Supported commands with leading `--output json` or command flag `--agent` | Returns the JSON line from Serve. |
-| Other commands, including screenshots, recording and `batch` | Executes AXe directly with the original arguments. |
+| `record-video`, `batch` and other unsupported commands | Executes AXe directly with the original arguments. |
+
+Use `"$pr" screenshot --udid "$UDID" --output screen.png` to save a file, or pass an existing directory for a timestamped name. Add `--output json` before `screenshot` to get the full JSON result. Screenshots can select a display with both `--screen-id` and `--screen-uuid`. Options such as `--verbose` go directly to AXe.
 
 A missing or ambiguous UUID, `--device-set`, `--file`, `--stdin`, multiline arguments and help options also select direct execution. Direct calls bypass the per-device queue and statistics. Avoid mixing direct and queued gestures on one device when order matters.
 

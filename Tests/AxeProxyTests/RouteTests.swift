@@ -19,7 +19,16 @@ private let id = "ABCD1234-1234-4ABC-ABCD-123456789ABC"
         ["type", "--file=relative.txt", "--udid", id],
         ["tap", "--device-set", "/other", "--udid", id],
         ["type", "--", "--udid", id], ["batch", "--udid", id],
-        ["screenshot", "--output", "photo.png", "--udid", id],
+        ["record-video", "--output", "movie.mp4", "--udid", id],
+        ["tap", "--output", "photo.png", "--udid", id],
+        ["screenshot", "--udid", id, "--verbose"],
+        ["screenshot", "--udid", id, "--device-set", "/other"],
+        ["screenshot", "--udid", id, "--output"],
+        ["screenshot", "--udid", id, "--output="],
+        ["screenshot", "--udid", id, "--output", "a", "--output=b"],
+        ["screenshot", "--udid", id, "--output", "file\ntap -x 1"],
+        ["screenshot", "--udid", id, "--screen-id", "1"],
+        ["screenshot", "--udid", id, "--", "--output", "file"],
         ["tap", "--help", "--udid", id],
     ] {
         #expect(Route(args) == nil)
@@ -77,4 +86,38 @@ private let id = "ABCD1234-1234-4ABC-ABCD-123456789ABC"
     ])
     let response = try route.render(raw)
     #expect(try JSONDecoder().decode([[String:String]].self, from: response.body) == result)
+}
+
+@Test func resolvesScreenshotInCallingDirectory() throws {
+    let args = ["screenshot", "--udid", id]
+    let automatic = try #require(Route(args, directory: "/caller"))
+    #expect(automatic.line == "'screenshot' '--output' '/caller'")
+    let relative = try #require(Route(args + ["--output=it's here/../test.png"], directory: "/caller"))
+    #expect(relative.line == #"'screenshot' '--output' '/caller/it'\''s here/../test.png'"#)
+    for route in [automatic, relative] {
+        let worker = try #require(Route(route.workerArgs, directory: "/worker"))
+        #expect(worker.line == route.line)
+    }
+    #expect(Route(args, directory: "/line\nbreak") == nil)
+}
+
+@Test func rendersScreenshotPathAndDiagnostic() throws {
+    let args = ["screenshot", "--udid", id, "--output", "/tmp/图片.png"]
+    let route = try #require(Route(args))
+    #expect(route.line == "'screenshot' '--output' '/tmp/图片.png'")
+    let raw = Data(#"{"command":"screenshot","didError":false,"data":{"result":{"path":"/tmp/图片.png","pixelWidth":1179,"pixelHeight":2556}}}"#.utf8)
+    let reply = try route.render(raw)
+    #expect(reply.body == Data("/tmp/图片.png\n".utf8))
+    #expect(!reply.stderr && reply.diagnostic == "Screenshot saved to /tmp/图片.png\n")
+    let selected = try #require(Route(args + ["--screen-id=1", "--screen-uuid", id]))
+    #expect(try selected.render(raw).diagnostic == nil)
+    let json = try #require(Route(["--output=json"] + args))
+    let worker = try #require(Route(json.workerArgs))
+    #expect(try worker.render(raw).body == raw)
+    #expect(try worker.render(raw).diagnostic == nil)
+    #expect(throws: Failure.self) {
+        try route.render(Data(#"{"command":"screenshot","didError":false,"data":{"result":{}}}"#.utf8))
+    }
+    let error = try route.render(Data(#"{"command":"screenshot","didError":true,"error":{"message":"Failed"}}"#.utf8))
+    #expect(error.code != 0 && error.stderr && error.diagnostic == nil)
 }
