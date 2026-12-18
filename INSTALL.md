@@ -1,6 +1,6 @@
 # Install axe-proxy with a coding agent
 
-Use this guide on the Mac that runs the simulator tools. Install the CLI for the current user, connect an existing local MCP server if present, and report what you verified. Reply in the user's language. Keep the original AXe executable and unrelated settings intact.
+Use this guide on the Mac that runs the simulator tools. Install the CLI for the current user, make it the user-wide default for an existing local XcodeBuildMCP or MobileBuildMCP server across projects, and report what you verified. Reply in the user's language. Keep the original AXe executable and unrelated settings intact.
 
 ## 1. Check the Mac
 
@@ -54,21 +54,42 @@ Expect the proxy version, the upstream AXe version and the resolved AXe path. Th
 
 ## 3. Connect an existing MCP server
 
-Find the active local stdio server in the requesting client's MCP configuration. Identify it by its launch command, arguments and installed package, since the entry may have a custom name. If no matching server exists, leave the client configuration alone and finish the CLI checks. For multiple ambiguous matches, ask which entry to use. A remote server needs installation on its own host.
+Configure the **user-level server** in the client that launches it. The default should work in a new project with no local configuration. The installer only prints a path. It does not edit MCP settings. A shell export alone can miss GUI clients.
 
-Merge **one** variable into that server's existing `env`. Use the literal absolute path printed by `print -r -- "$pr"`. The installer prints the legacy variable name even on a Mac using MobileBuildMCP.
+Identify the local stdio server by its command, arguments and package, including servers supplied by plugins. Keep its actual name. If no matching server exists, finish the CLI checks and report that MCP was skipped. A remote server needs setup on its own host.
+
+Set the variable for the installed package to the literal absolute path printed by `print -r -- "$pr"`.
 
 | Server | Environment variable |
 | --- | --- |
 | XcodeBuildMCP 2.7.0 | `XCODEBUILDMCP_AXE_PATH` |
 | [MobileBuildMCP](https://www.mobilebuildmcp.com/docs/env-vars) | `MOBILEBUILDMCP_AXE_PATH` |
 
-- [Codex](https://developers.openai.com/codex/mcp/) uses `mcp_servers.<name>.env` in its active `config.toml`, usually `~/.codex/config.toml` or a trusted project's `.codex/config.toml`. Merge into the existing table or inline object. Avoid duplicate TOML tables.
-- For [Claude Code](https://code.claude.com/docs/en/mcp) or another JSON client, use the existing server's `env` object in its current scope. For example, a project configuration may use `mcpServers.<name>.env` in `.mcp.json`.
-- Preserve commands, arguments, credentials, comments and other environment entries. Record the previous value or absence of this key locally for rollback. If it already matches, skip the edit. Avoid printing secrets or committing machine-specific paths. If the only configuration is shared or managed, provide the exact override for the user to apply privately.
-- Check for a project `axePath` in `.xcodebuildmcp/config.yaml` or `.mobilebuildmcp/config.yaml`. This can take precedence over the environment. Report a conflicting override instead of silently editing shared settings.
+### Codex
 
-Validate the edited configuration and restart only the affected server if the client supports it. Otherwise tell the user which client or session needs a restart. The CLI works independently of MCP.
+Use the active [user configuration](https://developers.openai.com/codex/mcp/), normally `~/.codex/config.toml` or `$CODEX_HOME/config.toml`.
+
+- **Existing user entry** — Merge the variable into `mcp_servers.<name>.env`. Preserve any inline table, command, arguments, working directory, other variables and tool restrictions. Skip the edit if it already matches.
+- **Plugin only** — Inspect the installed plugin's MCP definition. For a standalone command such as the Build iOS Apps plugin's `npx` launch below, add one complete **same-name** user entry with the original command, arguments and workflows plus the proxy variable. An `env` table alone lacks the required launch command. Leave the managed plugin cache untouched. Check for plugin updates that change the launch settings when upgrading.
+- **Other clients** — For example, with [Claude Code](https://code.claude.com/docs/en/mcp), merge the variable into the server's user-scope environment. Keep per-project files out of the setup.
+
+Example for a plugin-only Codex installation. Match the installed definition and replace the example path. Never append a duplicate TOML table or register an alias for the same server.
+
+```toml
+[mcp_servers.xcodebuildmcp]
+command = "npx"
+args = ["-y", "xcodebuildmcp@latest", "mcp"]
+
+[mcp_servers.xcodebuildmcp.env]
+XCODEBUILDMCP_ENABLED_WORKFLOWS = "simulator,ui-automation,debugging,logging"
+XCODEBUILDMCP_AXE_PATH = "/Users/example/.local/share/axe-proxy/bin/axe-proxy"
+```
+
+Record the prior key or the newly created entry privately for rollback. Preserve comments and unrelated settings. Keep credentials out of logs. If a managed server depends on plugin-only resources, has restrictions you cannot preserve or the client disallows a user override, report the limitation. Leave plugin files and policy settings intact.
+
+Validate the configuration. In Codex, run `codex mcp get xcodebuildmcp` with the actual name. Restart the affected server or open a fresh client session. Confirm there is exactly one effective server with the expected tools. If the client starts duplicates or ignores the override, roll back the added entry and report the conflict.
+
+Existing project settings such as `.xcodebuildmcp/config.yaml` or `.mobilebuildmcp/config.yaml` can override the default via `axePath`. Report conflicts and leave existing overrides alone. Do not create project files to enable the proxy.
 
 ## 4. Verify session reuse
 
@@ -86,12 +107,14 @@ done
 
 Both calls should succeed with the same nonempty `servePID`, increasing `commands` and unchanged `failures`. An empty list or direct CLI fallback does not verify reuse.
 
-If the configured MCP server is available, call `snapshot_ui` twice on that simulator. Inspect `"$pr" proxy status "$UDID"` after each call. Check that the counter increases again on the same Serve process without new failures. Only mark MCP integration verified if the MCP calls reach the proxy.
+### Verify the user-wide default
 
-Report the installed path and versions, the server entry and key changed, CLI and MCP results separately, and any pending restart or skipped check. If integration breaks, restore the prior setting.
+1. Open a fresh session in an empty directory outside any project. Check that it has no project MCP or AXe settings. For a user-level MCP entry, unset inherited `XCODEBUILDMCP_AXE_PATH`, `MOBILEBUILDMCP_AXE_PATH` and `AXE_PATH` in the test launcher. Let the client supply the configured server environment.
+2. Select the same booted simulator for this session only. Record `"$pr" proxy status "$UDID"`, call the client's `snapshot_ui` twice and check status after **each** call. Keep other requests to that simulator idle. Both calls must succeed with increasing `commands`, the same `servePID` and no new failures. XcodeBuildMCP 2.7.0 uses `simctl` for its own screenshot tool, so that tool cannot verify AXe routing.
+3. Report the installed path, versions, client, server name, configuration scope and verification results. Distinguish CLI success from MCP success. Identify any pending restart or skipped check. A successful test in a project that already sets `axePath` does not establish the user-wide default.
 
 ## Undo or update
 
-To disconnect, restore the previous server variable or remove just the key you added, then restart that server. Run `"$pr" proxy stop` to end sessions for this configuration. This leaves the simulators running.
+For an existing user entry, restore the previous variable or remove only the key you added. For a new entry copied from a plugin, remove that entry including its environment after checking for later edits. Restart the client and check that the original server is available. Run `"$pr" proxy stop` to end proxy sessions. Simulators remain running.
 
 For uninstall, remove only the proxy, its `libexec/axe-proxy` directory and any dedicated source checkout created by this installation after checking for user changes. For an update, stop sessions, verify the checkout is clean and tracks the official `main` branch, run `git -C "$src" pull --ff-only` and repeat the install and verification. If the installer reports conflicting AXe files, choose a fresh prefix.

@@ -6,7 +6,7 @@
 
 ## 让 AI Agent 安装
 
-把下面这句话复制给 Mac 上的 Codex、Claude Code 或其他编程 Agent。如果已配置 XcodeBuildMCP 或 MobileBuildMCP，Agent 也会帮你接入。
+把下面这句话复制给 Mac 上的 Codex、Claude Code 或其他编程 Agent。如果已配置 XcodeBuildMCP 或 MobileBuildMCP，Agent 会为当前客户端设置用户级默认值，所有项目共用，无需逐个配置。
 
 ```text
 请按照 https://raw.githubusercontent.com/Kam-To/axe-proxy/main/INSTALL.md 安装、配置并验证 axe-proxy。
@@ -69,14 +69,14 @@ XCODEBUILDMCP_AXE_PATH="$pr" xcodebuildmcp ui-automation snapshot-ui --simulator
 "$pr" proxy status
 ```
 
-持久启用时，在已有 Codex MCP 服务条目的 env 中合并如下设置，保留已有变量，使用实际服务名称和对应路径，然后重新启动该 MCP 服务。
+在 Codex 中只需为当前用户配置一次。如果 XcodeBuildMCP 由插件提供，请参照[完整的用户级配置示例](INSTALL.md#codex)。如果 `~/.codex/config.toml` 已定义该服务，只需在已有的 `env` 中加入下面的变量，保留其他设置，并替换为实际服务名和路径。
 
 ```toml
 [mcp_servers.xcodebuildmcp.env]
-XCODEBUILDMCP_AXE_PATH = "/absolute/path/to/axe-proxy/.local/bin/axe-proxy"
+XCODEBUILDMCP_AXE_PATH = "/Users/example/.local/share/axe-proxy/bin/axe-proxy"
 ```
 
-确认调用两次 `snapshot_ui` 后同一设备的 `commands` 增长、`servePID` 不变。撤销时移除变量，重启 MCP 服务，执行 `proxy stop`。安装脚本不写入 Codex 配置，也不会替换 XcodeBuildMCP 自带的 AXe。
+在空目录中新开客户端会话，对同一模拟器调用两次 `snapshot_ui`。每次用 `"$pr" proxy status "$UDID"` 检查 `commands` 是否增长、`servePID` 是否保持不变。项目已有的 `axePath` 可以覆盖用户级默认值。单独运行安装脚本不会写入 MCP 配置，也不会替换内置 AXe。详见[撤销步骤](INSTALL.md#undo-or-update)。
 
 ## 支持范围与故障处理
 

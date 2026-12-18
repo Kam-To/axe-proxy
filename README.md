@@ -6,7 +6,7 @@ Run repeated iOS Simulator UI commands through a persistent [AXe](https://github
 
 ## Install with an AI agent
 
-Copy this prompt into Codex, Claude Code or another coding agent on your Mac. It also connects an existing XcodeBuildMCP or MobileBuildMCP server.
+Copy this prompt into Codex, Claude Code or another coding agent on your Mac. The agent configures your existing XcodeBuildMCP or MobileBuildMCP server once for all projects in that client.
 
 ```text
 Install, configure and verify axe-proxy using https://raw.githubusercontent.com/Kam-To/axe-proxy/main/INSTALL.md
@@ -55,14 +55,14 @@ Look for the same `servePID` and a higher `commands` count on the second call. O
 
 Tested with [XcodeBuildMCP](https://github.com/getsentry/XcodeBuildMCP) 2.7.0. Set `XCODEBUILDMCP_AXE_PATH` to the **absolute path of the proxy** in the environment of the MCP server. The installer prints this path. For [MobileBuildMCP](https://www.mobilebuildmcp.com/docs/env-vars), use `MOBILEBUILDMCP_AXE_PATH` instead. See [server configuration](INSTALL.md#3-connect-an-existing-mcp-server).
 
-For an existing Codex entry named `xcodebuildmcp`, merge the variable into its environment in `~/.codex/config.toml`. Keep the existing server name and settings. If the table already exists, add just the variable.
+Configure the server once per user. If Codex gets XcodeBuildMCP from a plugin, follow the [complete user-level example](INSTALL.md#codex). If `~/.codex/config.toml` already defines the server, merge only the variable into its environment. Use the actual server name and replace the example path.
 
 ```toml
 [mcp_servers.xcodebuildmcp.env]
-XCODEBUILDMCP_AXE_PATH = "/absolute/path/to/axe-proxy/.local/bin/axe-proxy"
+XCODEBUILDMCP_AXE_PATH = "/Users/example/.local/share/axe-proxy/bin/axe-proxy"
 ```
 
-Restart the MCP server, call `snapshot_ui` twice on the same simulator and inspect `"$pr" proxy status`. To undo, remove the variable, restart the server and run `"$pr" proxy stop`. The installer leaves your MCP configuration and bundled AXe untouched.
+Verify in a fresh client session in an empty directory. Call `snapshot_ui` twice on the same simulator and check that `"$pr" proxy status "$UDID"` shows the same `servePID` and increasing `commands`. A project’s `axePath` can override the default. The install script alone leaves MCP settings and bundled AXe untouched. See [rollback instructions](INSTALL.md#undo-or-update).
 
 ## What runs through the session?
 
